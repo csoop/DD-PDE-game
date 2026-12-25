@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#E6EBF2" />
+    <meta name="description" content="PolyTri 是一款基于 Three.js 的移动端竖屏 3D 三角网格拼图益智游戏，即开即玩。" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <title>PolyTri · 3D 三角拼图</title>
+  </head>
+  <body>
+    <div id="loading-screen" aria-label="加载中">
+      <div class="loader-tri">
+        <span></span><span></span><span></span>
+      </div>
+      <div class="loader-brand">PolyTri</div>
+      <div class="loader-sub">准备微缩积木沙盘…</div>
+    </div>
+
+    <main id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <header class="hud-top">
+        <button id="btn-levels" class="icon-chip" aria-label="选择关卡">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <rect x="4" y="4" width="6" height="6" rx="1.5"/>
+            <rect x="14" y="4" width="6" height="6" rx="1.5"/>
+            <rect x="4" y="14" width="6" height="6" rx="1.5"/>
+            <rect x="14" y="14" width="6" height="6" rx="1.5"/>
+          </svg>
+        </button>
+
+        <div class="level-badge">
+          <span id="hud-level-num" class="level-num">Lv. 01</span>
+          <span id="hud-level-name" class="level-name">起步六边形</span>
+        </div>
+
+        <button id="btn-settings" class="icon-chip" aria-label="设置">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </header>
+
+      <div id="hud-progress" class="progress-pill">
+        <span id="hud-filled">0</span> / <span id="hud-total">6</span>
+      </div>
+
+      <div id="guide-overlay" class="guide-overlay hidden" aria-hidden="true">
+        <div id="guide-finger" class="guide-finger"></div>
+      </div>
+
+      <footer class="hud-bottom">
+        <button id="btn-reset" class="action-btn" aria-label="重置本关">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+            <path d="M3 3v5h5"/>
+          </svg>
+          <span>重置</span>
+        </button>
+
+        <button id="btn-hint" class="action-btn action-btn-primary" aria-label="提示">
+          <span class="hint-badge" id="hud-hint-count">3</span>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18h6"/>
+            <path d="M10 22h4"/>
+            <path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/>
+          </svg>
+          <span>提示</span>
+        </button>
+
+        <button id="btn-undo" class="action-btn" aria-label="撤销" disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14L4 9l5-5"/>
+            <path d="M20 20v-7a4 4 0 0 0-4-4H4"/>
+          </svg>
+          <span>撤销</span>
+        </button>
+      </footer>
+
+      <div id="level-drawer" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="选择关卡">
+        <div class="drawer-sheet">
+          <div class="drawer-head">
+            <div>
+              <h2>关卡列表</h2>
+              <span id="drawer-summary" class="drawer-summary">已通关 0 / 30</span>
+            </div>
+            <button id="btn-close-drawer" class="icon-chip" aria-label="关闭">✕</button>
+          </div>
+          <div id="level-grid" class="level-grid"></div>
+        </div>
+      </div>
+
+      <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="游戏设置">
+        <div class="settings-card">
+          <div class="drawer-head">
+            <h2>设置</h2>
+            <button id="btn-close-settings" class="icon-chip" aria-label="关闭设置">✕</button>
+          </div>
+          <div class="setting-row">
+            <span>音效（咔哒/提示/过关）</span>
+            <button id="toggle-sound" class="switch-btn is-on" role="switch" aria-checked="true">
+              <span class="switch-thumb"></span>
+            </button>
+          </div>
+          <div class="setting-row">
+            <span>触感震动（Android）</span>
+            <button id="toggle-haptic" class="switch-btn is-on" role="switch" aria-checked="true">
+              <span class="switch-thumb"></span>
+            </button>
+          </div>
+          <div class="setting-row">
+            <span>画质档位</span>
+            <div class="seg-control">
+              <button id="quality-standard" class="seg-btn is-active">标准</button>
+              <button id="quality-eco" class="seg-btn">省电</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="hint-refill-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="补充提示">
+        <div class="win-card">
+          <div class="win-tag refill-tag">提示次数已用完</div>
+          <h2>补充提示</h2>
+          <p class="refill-desc">此处预留激励视频 / 分享解锁槽位，当前版本可免费领取 2 次提示继续挑战。</p>
+          <div class="win-actions">
+            <button id="btn-close-refill" class="btn-secondary">稍后再说</button>
+            <button id="btn-grant-hints" class="btn-primary">领取 +2</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="webgl-lost-overlay" class="modal-backdrop hidden" role="alert">
+        <div class="win-card">
+          <h2>渲染已暂停</h2>
+          <p class="refill-desc">设备内存波动导致 3D 上下文暂时中断，请稍候恢复或点击刷新。</p>
+          <button id="btn-reload-page" class="btn-primary" style="width: 100%">重新加载</button>
+        </div>
+      </div>
+
+      <div id="win-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="关卡完成">
+        <div class="win-card">
+          <div class="win-tag">完美嵌入</div>
+          <h2 id="win-title">Lv. 01 通关!</h2>
+          <div class="win-stats">
+            <div class="stat-item">
+              <span class="stat-label">耗时</span>
+              <span id="win-time" class="stat-value">0s</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">落槽</span>
+              <span id="win-moves" class="stat-value">0</span>
+            </div>
+          </div>
+          <div class="win-actions">
+            <button id="btn-replay" class="btn-secondary">重玩</button>
+            <button id="btn-next" class="btn-primary">下一关</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

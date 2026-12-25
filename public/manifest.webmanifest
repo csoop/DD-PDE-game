@@ -1,0 +1,31 @@
+{
+  "name": "PolyTri · 3D 三角拼图",
+  "short_name": "PolyTri",
+  "description": "面向移动端的 3D 超休闲三角网格益智拼图游戏，单手拖拽即可开玩。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#E6EBF2",
+  "theme_color": "#E6EBF2",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
