@@ -182,6 +182,41 @@ export function translateCells(cells: readonly CellCoord[], dc: number, dr: numb
   return cells.map(([c, r]) => [c + dc, r + dr]);
 }
 
+/** Normalize rotation steps into integer range [0, 5]. */
+export function normalizeRotation(steps: number): number {
+  return ((Math.round(steps) % 6) + 6) % 6;
+}
+
+/**
+ * Rotate a single cell around the lattice vertex origin (0, 0) by `steps * 60°` clockwise
+ * in world XZ plane (matches Three.js `group.rotation.y = -steps * Math.PI / 3`).
+ */
+export function rotateCellCW60(cell: CellCoord, steps: number): CellCoord {
+  const k = normalizeRotation(steps);
+  if (k === 0) return [cell[0], cell[1]];
+  const { x, z } = cellToWorldXZ(cell[0], cell[1]);
+  const angle = (k * Math.PI) / 3;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const rx = x * cos - z * sin;
+  const rz = x * sin + z * cos;
+  const r = Math.floor(rz / CELL_HEIGHT);
+  const c = Math.round(rx / (CELL_SIDE / 2));
+  return [c, r];
+}
+
+/** Rotate a list of piece cells clockwise by `steps * 60°` around lattice origin (0, 0). */
+export function rotateCellsCW60(cells: readonly CellCoord[], steps: number): CellCoord[] {
+  const k = normalizeRotation(steps);
+  if (k === 0) return cells.map(([c, r]) => [c, r]);
+  return cells.map((cell) => rotateCellCW60(cell, k));
+}
+
+/** World-space bounds center for a piece rotated by `rotationSteps`. */
+export function getRotatedCellsBounds(cells: readonly CellCoord[], rotationSteps: number) {
+  return getCellsWorldBounds(rotateCellsCW60(cells, rotationSteps));
+}
+
 /**
  * Validate a level definition:
  * - Board cells are unique and edge-connected
@@ -213,15 +248,17 @@ export function validateLevel(level: LevelDef): { valid: boolean; errors: string
       errors.push(`Piece ${piece.id} is not edge-connected`);
     }
     const [dc, dr] = piece.solution.anchor;
+    const rotSteps = normalizeRotation(piece.solution.rotationSteps || 0);
     if (!isValidTranslationParity(dc, dr)) {
       errors.push(`Piece ${piece.id} solution anchor [${dc},${dr}] has odd parity`);
     }
-    for (const [c, r] of piece.cells) {
+    const rotCells = rotateCellsCW60(piece.cells, rotSteps);
+    for (const [c, r] of rotCells) {
       const tc = c + dc;
       const tr = r + dr;
       const tk = cellKey(tc, tr);
       if (!boardSet.has(tk)) {
-        errors.push(`Piece ${piece.id} solution cell ${tk} outside board`);
+        errors.push(`Piece ${piece.id} solution cell ${tk} outside board (rot=${rotSteps})`);
       }
       if (covered.has(tk)) {
         errors.push(`Piece ${piece.id} overlaps at ${tk}`);

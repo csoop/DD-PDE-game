@@ -29,31 +29,63 @@
       <canvas id="game-canvas"></canvas>
 
       <header class="hud-top">
-        <button id="btn-levels" class="icon-chip" aria-label="选择关卡">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <rect x="4" y="4" width="6" height="6" rx="1.5"/>
-            <rect x="14" y="4" width="6" height="6" rx="1.5"/>
-            <rect x="4" y="14" width="6" height="6" rx="1.5"/>
-            <rect x="14" y="14" width="6" height="6" rx="1.5"/>
-          </svg>
-        </button>
+        <div class="hud-top-left">
+          <button id="btn-levels" class="icon-chip" aria-label="选择关卡">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <rect x="4" y="4" width="6" height="6" rx="1.5"/>
+              <rect x="14" y="4" width="6" height="6" rx="1.5"/>
+              <rect x="4" y="14" width="6" height="6" rx="1.5"/>
+              <rect x="14" y="14" width="6" height="6" rx="1.5"/>
+            </svg>
+          </button>
+
+          <button id="btn-mode-switch" class="icon-chip" aria-label="切换游戏模式" title="切换推箱子 / 三角拼图">
+            <svg id="icon-mode-sokoban" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="4" width="16" height="16" rx="3"/>
+              <path d="M9 12h6"/>
+              <path d="M12.5 9.5L15 12l-2.5 2.5"/>
+            </svg>
+            <svg id="icon-mode-puzzle" class="hidden" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12,4 20,19 4,19"/>
+            </svg>
+          </button>
+        </div>
 
         <div class="level-badge">
           <span id="hud-level-num" class="level-num">Lv. 01</span>
           <span id="hud-level-name" class="level-name">起步六边形</span>
         </div>
 
-        <button id="btn-settings" class="icon-chip" aria-label="设置">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-          </svg>
-        </button>
+        <div class="hud-top-right">
+          <button id="btn-daily" class="icon-chip" aria-label="每日挑战">
+            <span id="daily-dot" class="nav-dot"></span>
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="18" rx="3"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8" y1="2" x2="8" y2="6"/>
+              <line x1="3" y1="10" x2="21" y2="10"/>
+              <circle cx="12" cy="15.5" r="1.5" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>
+
+          <button id="btn-settings" class="icon-chip" aria-label="设置">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
+        </div>
       </header>
 
-      <div id="hud-progress" class="progress-pill">
-        <span id="hud-filled">0</span> / <span id="hud-total">6</span>
+      <div id="hud-subpills" class="hud-subpills">
+        <div id="hud-progress" class="progress-pill">
+          <span id="hud-filled">0</span> / <span id="hud-total">6</span>
+        </div>
+        <div id="hud-rotate-pill" class="rotate-pill hidden">↻ 轻点拼块旋转 60°</div>
+        <div id="hud-mode-tip" class="mode-tip-pill hidden">滑动或点空地走位</div>
       </div>
+
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
       <div id="guide-overlay" class="guide-overlay hidden" aria-hidden="true">
         <div id="guide-finger" class="guide-finger"></div>
@@ -92,11 +124,25 @@
           <div class="drawer-head">
             <div>
               <h2>关卡列表</h2>
-              <span id="drawer-summary" class="drawer-summary">已通关 0 / 30</span>
+              <span id="drawer-summary" class="drawer-summary">已通关 0 / 40</span>
             </div>
             <button id="btn-close-drawer" class="icon-chip" aria-label="关闭">✕</button>
           </div>
-          <div id="level-grid" class="level-grid"></div>
+          <div class="mode-tabs" role="tablist" aria-label="切换玩法模式">
+            <button id="tab-mode-puzzle" class="mode-tab is-active" role="tab" aria-selected="true">三角拼图</button>
+            <button id="tab-mode-sokoban" class="mode-tab" role="tab" aria-selected="false">积木推箱</button>
+          </div>
+          <div class="drawer-scroll">
+            <button id="drawer-daily-card" class="daily-card" type="button">
+              <div class="daily-card-left">
+                <span class="daily-pill">每日挑战</span>
+                <strong id="daily-card-title">今日限定拼图</strong>
+                <span id="daily-card-sub" class="daily-card-sub">连胜 0 天</span>
+              </div>
+              <span id="daily-card-cta" class="daily-cta">挑战</span>
+            </button>
+            <div id="level-sections" class="level-sections"></div>
+          </div>
         </div>
       </div>
 
@@ -123,6 +169,24 @@
             <div class="seg-control">
               <button id="quality-standard" class="seg-btn is-active">标准</button>
               <button id="quality-eco" class="seg-btn">省电</button>
+            </div>
+          </div>
+          <div class="setting-row setting-row-col">
+            <div class="setting-code-head">
+              <span>口令解锁</span>
+              <span id="god-status" class="god-status hidden">已解锁全部关卡</span>
+            </div>
+            <div id="god-input-row" class="god-input-row">
+              <input
+                id="input-god-code"
+                class="god-input"
+                type="password"
+                inputmode="numeric"
+                maxlength="8"
+                autocomplete="off"
+                placeholder="输入口令"
+              />
+              <button id="btn-god-submit" class="god-submit" type="button">确定</button>
             </div>
           </div>
         </div>

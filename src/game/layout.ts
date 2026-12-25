@@ -6,6 +6,9 @@ export interface TraySlot {
   /** World XZ position for the piece group's origin when resting in the tray at trayScale. */
   x: number;
   z: number;
+  /** Fixed visual center (world XZ) of this piece's tray slot for in-place 60° rotation. */
+  slotCenterX: number;
+  slotCenterZ: number;
   scale: number;
   /** Local visual center offset (unscaled) of the piece geometry relative to group origin. */
   localCenterX: number;
@@ -63,8 +66,8 @@ export function computeStageLayout(
   if (!isPortrait && pieceCount >= 7) cols = 4;
 
   const rows = Math.ceil(pieceCount / cols);
-  const gapX = 0.55;
-  const gapZ = 0.5;
+  const gapX = level.allowRotation ? 0.68 : 0.55;
+  const gapZ = level.allowRotation ? 0.62 : 0.5;
 
   // Compute per-row widths & heights so incomplete last rows (e.g. 5 pieces in 3 cols) center symmetrically
   const rowCounts: number[] = [];
@@ -114,6 +117,8 @@ export function computeStageLayout(
         pieceId: info.id,
         x: cellCenterX - info.cx * trayScale,
         z: cellCenterZ - info.cz * trayScale,
+        slotCenterX: cellCenterX,
+        slotCenterZ: cellCenterZ,
         scale: trayScale,
         localCenterX: info.cx,
         localCenterZ: info.cz

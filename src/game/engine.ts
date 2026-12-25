@@ -6,6 +6,9 @@ import {
   anchorToWorldOffsetXZ,
   cellKey,
   getCellsWorldBounds,
+  getRotatedCellsBounds,
+  normalizeRotation,
+  rotateCellsCW60,
   translateCells,
   worldOffsetToNearestAnchor
 } from '../core/triGrid';
@@ -83,6 +86,8 @@ interface PieceRuntime {
   material: THREE.MeshStandardMaterial;
   hitMeshes: THREE.Mesh[];
   placedAnchor: CellCoord | null;
+  rotationSteps: number;
+  targetRotationY: number;
   scale: number;
   tween: TweenState | null;
   flashTime: number;
@@ -90,12 +95,14 @@ interface PieceRuntime {
   dispose: () => void;
 }
 
-type UndoBatch = Array<{ pieceId: string; prevAnchor: CellCoord | null }>;
+type UndoBatch = Array<{ pieceId: string; prevAnchor: CellCoord | null; prevRotationSteps: number }>;
 
 const FOV_DEG = 34;
 const DRAG_HEIGHT_Y = 0.78;
 const MAX_UNDO_STEPS = 20;
 const FREE_HINTS_PER_LEVEL = 3;
+const ROTATE_TAP_DIST_PX = 8;
+const ROTATE_TAP_MS = 220;
 
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);
@@ -163,8 +170,13 @@ export class PolyTriEngine {
   private activePointerId: number | null = null;
   private draggingPiece: PieceRuntime | null = null;
   private dragStartAnchor: CellCoord | null = null;
+  private dragStartRotation = 0;
   private dragPointerType = 'mouse';
   private dragElapsed = 0;
+  private pointerDownClientX = 0;
+  private pointerDownClientY = 0;
+  private pointerDownMs = 0;
+  private pendingTapPiece: PieceRuntime | null = null;
   private lastClientX = 0;
   private lastClientY = 0;
   private grabOffsetX = 0;
@@ -178,6 +190,7 @@ export class PolyTriEngine {
 
   private rafId: number | null = null;
   private lastFrameMs = 0;
+  private active = true;
   private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks) {
@@ -288,6 +301,10 @@ export class PolyTriEngine {
       const pBounds = getCellsWorldBounds(translateCells(def.cells, def.solution.anchor[0], def.solution.anchor[1]));
       const normWave = boardBounds.width > 0 ? (pBounds.centerX - boardBounds.minX) / boardBounds.width : 0.5;
 
+      const initRot = normalizeRotation(level.allowRotation ? (def.initialRotation ?? 0) : 0);
+      const initRotY = -(initRot * Math.PI) / 3;
+      built.group.rotation.y = initRotY;
+
       const rt: PieceRuntime = {
         def,
         group: built.group,
@@ -295,6 +312,8 @@ export class PolyTriEngine {
         material: built.material,
         hitMeshes: built.hitMeshes,
         placedAnchor: null,
+        rotationSteps: initRot,
+        targetRotationY: initRotY,
         scale: 1,
         tween: null,
         flashTime: 0,
@@ -307,12 +326,18 @@ export class PolyTriEngine {
       this.stageRoot.add(built.group);
     }
 
-    // Restore valid saved piece placements when refreshing mid-level
+    // Restore valid saved piece placements & rotations when refreshing mid-level
     if (initialSnapshot && initialSnapshot.length > 0) {
       for (const item of initialSnapshot) {
         const piece = this.pieces.get(item.pieceId);
-        if (!piece || !item.anchor) continue;
-        if (this.canPlaceAt(piece, item.anchor)) {
+        if (!piece) continue;
+        if (this.currentLevel.allowRotation && typeof item.rotationSteps === 'number') {
+          const rot = normalizeRotation(item.rotationSteps);
+          piece.rotationSteps = rot;
+          piece.targetRotationY = -(rot * Math.PI) / 3;
+          piece.group.rotation.y = piece.targetRotationY;
+        }
+        if (item.anchor && this.canPlaceAt(piece, item.anchor, piece.rotationSteps)) {
           piece.placedAnchor = item.anchor;
           this.occupyPieceCells(piece, item.anchor);
         }
@@ -343,9 +368,25 @@ export class PolyTriEngine {
   private getSnapshot(): PiecePlacementSnapshot[] {
     const out: PiecePlacementSnapshot[] = [];
     for (const p of this.pieces.values()) {
-      out.push({ pieceId: p.def.id, anchor: p.placedAnchor });
+      out.push({ pieceId: p.def.id, anchor: p.placedAnchor, rotationSteps: p.rotationSteps });
     }
     return out;
+  }
+
+  private getPieceRotatedCenter(piece: PieceRuntime, rotSteps = piece.rotationSteps): { x: number; z: number } {
+    const b = getRotatedCellsBounds(piece.def.cells, rotSteps);
+    return { x: b.centerX, z: b.centerZ };
+  }
+
+  private getTrayTargetPos(piece: PieceRuntime, rotSteps = piece.rotationSteps): { x: number; z: number; scale: number } | null {
+    const slot = this.layout?.traySlots.get(piece.def.id);
+    if (!slot) return null;
+    const rc = this.getPieceRotatedCenter(piece, rotSteps);
+    return {
+      x: slot.slotCenterX - rc.x * slot.scale,
+      z: slot.slotCenterZ - rc.z * slot.scale,
+      scale: slot.scale
+    };
   }
 
   private spawnSnapRipple(x: number, z: number, colorHex: string): void {
@@ -450,9 +491,30 @@ export class PolyTriEngine {
 
     for (const piece of this.pieces.values()) {
       piece.placedAnchor = null;
+      const initRot = normalizeRotation(this.currentLevel.allowRotation ? (piece.def.initialRotation ?? 0) : 0);
+      this.setPieceRotationInstant(piece, initRot);
       this.animateToTray(piece, 0.22);
     }
     this.audio.playRevert();
+    this.emitProgress();
+  }
+
+  private setPieceRotationInstant(piece: PieceRuntime, steps: number): void {
+    const norm = normalizeRotation(steps);
+    piece.rotationSteps = norm;
+    piece.targetRotationY = -(norm * Math.PI) / 3;
+    piece.group.rotation.y = piece.targetRotationY;
+  }
+
+  private rotatePieceInTrayCW60(piece: PieceRuntime): void {
+    const prevRot = piece.rotationSteps;
+    const nextRot = (prevRot + 1) % 6;
+    piece.rotationSteps = nextRot;
+    // Always step monotonically CW (-60°) so 5 -> 0 spins forward instead of whipping back 300°
+    piece.targetRotationY -= Math.PI / 3;
+    this.pushUndo([{ pieceId: piece.def.id, prevAnchor: null, prevRotationSteps: prevRot }]);
+    this.animateToTray(piece, 0.14);
+    this.audio.playRotate();
     this.emitProgress();
   }
 
@@ -466,6 +528,12 @@ export class PolyTriEngine {
       const piece = this.pieces.get(entry.pieceId);
       if (!piece) continue;
       this.releasePieceCells(piece);
+      if (piece.rotationSteps !== entry.prevRotationSteps) {
+        const diff = normalizeRotation(entry.prevRotationSteps - piece.rotationSteps);
+        const signedStep = diff <= 3 ? diff : diff - 6;
+        piece.rotationSteps = entry.prevRotationSteps;
+        piece.targetRotationY -= (signedStep * Math.PI) / 3;
+      }
       if (entry.prevAnchor) {
         piece.placedAnchor = entry.prevAnchor;
         this.occupyPieceCells(piece, entry.prevAnchor);
@@ -495,6 +563,31 @@ export class PolyTriEngine {
     return Math.max(0, Math.round((performance.now() - this.levelStartMs) / 1000));
   }
 
+  public getRenderer(): THREE.WebGLRenderer {
+    return this.renderer;
+  }
+
+  public getEnvTexture(): THREE.Texture | null {
+    return this.scene.environment;
+  }
+
+  public setActive(active: boolean): void {
+    if (this.active === active) return;
+    this.active = active;
+    if (active) {
+      this.bindEvents();
+      this.handleResize();
+      this.startLoop();
+    } else {
+      this.unbindEvents();
+      this.stopLoop();
+      this.activePointerId = null;
+      this.pendingTapPiece = null;
+      this.draggingPiece = null;
+      this.clearGhost();
+    }
+  }
+
   public getRendererInfo(): { webglVersion: string; dpr: number } {
     const gl = this.renderer.getContext();
     const version = gl ? String(gl.getParameter(gl.VERSION) ?? 'unknown') : 'unknown';
@@ -509,9 +602,9 @@ export class PolyTriEngine {
     this.audio.unlock();
     if (this.hintsRemaining <= 0) return false;
 
-    const placements = new Map<string, CellCoord | null>();
+    const placements = new Map<string, { anchor: CellCoord | null; rotationSteps: number }>();
     for (const p of this.pieces.values()) {
-      placements.set(p.def.id, p.placedAnchor);
+      placements.set(p.def.id, { anchor: p.placedAnchor, rotationSteps: p.rotationSteps });
     }
 
     const plan = computeHintPlan(this.currentLevel, placements);
@@ -539,7 +632,7 @@ export class PolyTriEngine {
     for (const id of toClear) {
       const p = this.pieces.get(id);
       if (!p || !p.placedAnchor) continue;
-      undoBatch.push({ pieceId: id, prevAnchor: p.placedAnchor });
+      undoBatch.push({ pieceId: id, prevAnchor: p.placedAnchor, prevRotationSteps: p.rotationSteps });
       this.releasePieceCells(p);
       p.placedAnchor = null;
       this.animateToTray(p, 0.22);
@@ -550,7 +643,7 @@ export class PolyTriEngine {
       this.emitProgress();
     }
 
-    this.showHint(plan.pieceId, plan.targetAnchor);
+    this.showHint(plan.pieceId, plan.targetAnchor, plan.targetRotationSteps);
     this.audio.playHint();
     return true;
   }
@@ -640,10 +733,10 @@ export class PolyTriEngine {
           piece.group.position.set(w.x, 0, w.z);
           this.setPieceScale(piece, 1.0);
         } else {
-          const slot = this.layout.traySlots.get(piece.def.id);
-          if (slot) {
-            piece.group.position.set(slot.x, 0, slot.z);
-            this.setPieceScale(piece, slot.scale);
+          const target = this.getTrayTargetPos(piece);
+          if (target) {
+            piece.group.position.set(target.x, 0, target.z);
+            this.setPieceScale(piece, target.scale);
           }
         }
         piece.tween = null;
@@ -672,9 +765,9 @@ export class PolyTriEngine {
   }
 
   private animateToTray(piece: PieceRuntime, duration: number): void {
-    const slot = this.layout?.traySlots.get(piece.def.id);
-    if (!slot) return;
-    this.startTween(piece, slot.x, 0, slot.z, slot.scale, duration, 'outCubic');
+    const target = this.getTrayTargetPos(piece);
+    if (!target) return;
+    this.startTween(piece, target.x, 0, target.z, target.scale, duration, 'outCubic');
   }
 
   private startTween(
@@ -703,7 +796,8 @@ export class PolyTriEngine {
 
   private releasePieceCells(piece: PieceRuntime): void {
     if (!piece.placedAnchor) return;
-    for (const [c, r] of translateCells(piece.def.cells, piece.placedAnchor[0], piece.placedAnchor[1])) {
+    const rotCells = rotateCellsCW60(piece.def.cells, piece.rotationSteps);
+    for (const [c, r] of translateCells(rotCells, piece.placedAnchor[0], piece.placedAnchor[1])) {
       const k = cellKey(c, r);
       if (this.occupiedBy.get(k) === piece.def.id) {
         this.occupiedBy.delete(k);
@@ -712,13 +806,15 @@ export class PolyTriEngine {
   }
 
   private occupyPieceCells(piece: PieceRuntime, anchor: CellCoord): void {
-    for (const [c, r] of translateCells(piece.def.cells, anchor[0], anchor[1])) {
+    const rotCells = rotateCellsCW60(piece.def.cells, piece.rotationSteps);
+    for (const [c, r] of translateCells(rotCells, anchor[0], anchor[1])) {
       this.occupiedBy.set(cellKey(c, r), piece.def.id);
     }
   }
 
-  private canPlaceAt(piece: PieceRuntime, anchor: CellCoord): boolean {
-    for (const [c, r] of translateCells(piece.def.cells, anchor[0], anchor[1])) {
+  private canPlaceAt(piece: PieceRuntime, anchor: CellCoord, rotSteps = piece.rotationSteps): boolean {
+    const rotCells = rotateCellsCW60(piece.def.cells, rotSteps);
+    for (const [c, r] of translateCells(rotCells, anchor[0], anchor[1])) {
       const k = cellKey(c, r);
       if (!this.boardSet.has(k)) return false;
       const owner = this.occupiedBy.get(k);
@@ -744,12 +840,14 @@ export class PolyTriEngine {
 
   private showGhost(piece: PieceRuntime, anchor: CellCoord): void {
     const world = anchorToWorldOffsetXZ(anchor[0], anchor[1]);
-    if (this.ghostPieceId !== piece.def.id) {
+    const ghostKey = `${piece.def.id}_${piece.rotationSteps}`;
+    if (this.ghostPieceId !== ghostKey) {
       this.clearGhost();
-      const built = buildPreviewGroup(piece.def.cells, piece.def.color, this.sharedGeoms, 0.34);
+      const rotCells = rotateCellsCW60(piece.def.cells, piece.rotationSteps);
+      const built = buildPreviewGroup(rotCells, piece.def.color, this.sharedGeoms, 0.34);
       this.ghostGroup = built.group;
       this.ghostCleanup = built.dispose;
-      this.ghostPieceId = piece.def.id;
+      this.ghostPieceId = ghostKey;
       this.stageRoot.add(this.ghostGroup);
     }
     this.ghostGroup!.visible = true;
@@ -769,12 +867,13 @@ export class PolyTriEngine {
     this.validDropAnchor = null;
   }
 
-  private showHint(pieceId: string, anchor: CellCoord): void {
+  private showHint(pieceId: string, anchor: CellCoord, rotationSteps = 0): void {
     const piece = this.pieces.get(pieceId);
     if (!piece) return;
     this.clearHint();
 
-    const built = buildPreviewGroup(piece.def.cells, piece.def.color, this.sharedGeoms, 0.28);
+    const rotCells = rotateCellsCW60(piece.def.cells, rotationSteps);
+    const built = buildPreviewGroup(rotCells, piece.def.color, this.sharedGeoms, 0.28);
     this.hintGroup = built.group;
     this.hintFillMat = built.fillMat;
     this.hintLineMat = built.lineMat;
@@ -838,6 +937,38 @@ export class PolyTriEngine {
     }
   }
 
+  private beginDraggingPiece(piece: PieceRuntime): void {
+    this.draggingPiece = piece;
+    this.dragElapsed = 0;
+    this.dragStartAnchor = piece.placedAnchor;
+    this.dragStartRotation = piece.rotationSteps;
+    piece.tween = null;
+
+    if (piece.placedAnchor) {
+      this.releasePieceCells(piece);
+      piece.placedAnchor = null;
+      this.emitProgress();
+    }
+
+    const hitPt = this.projectPointerToDragPlane(this.lastClientX, this.lastClientY, 0);
+    const rc = this.getPieceRotatedCenter(piece);
+    if (hitPt) {
+      this.grabOffsetX = Math.max(-0.55, Math.min(0.55, piece.group.position.x + rc.x * piece.scale - hitPt.x));
+      this.grabOffsetZ = Math.max(-0.55, Math.min(0.55, piece.group.position.z + rc.z * piece.scale - hitPt.z));
+      this.targetDragX = hitPt.x + this.grabOffsetX - rc.x;
+      this.targetDragZ = hitPt.z + this.grabOffsetZ - rc.z;
+    } else {
+      this.grabOffsetX = 0;
+      this.grabOffsetZ = 0;
+      this.targetDragX = piece.group.position.x;
+      this.targetDragZ = piece.group.position.z;
+    }
+
+    this.audio.playPickup();
+    this.callbacks.onDragStateChange(true);
+    this.updateGhostForCurrentDrag();
+  }
+
   private readonly onPointerDown = (e: PointerEvent): void => {
     if (this.won || this.activePointerId !== null) return;
     this.audio.unlock();
@@ -858,70 +989,74 @@ export class PolyTriEngine {
     e.preventDefault();
     this.canvas.setPointerCapture(e.pointerId);
     this.activePointerId = e.pointerId;
-    this.draggingPiece = piece;
     this.dragPointerType = e.pointerType || 'mouse';
-    this.dragElapsed = 0;
+    this.pointerDownClientX = e.clientX;
+    this.pointerDownClientY = e.clientY;
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
-    this.dragStartAnchor = piece.placedAnchor;
-    piece.tween = null;
+    this.pointerDownMs = performance.now();
 
-    // Immediately free board cells if lifting a placed piece
-    if (piece.placedAnchor) {
-      this.releasePieceCells(piece);
-      piece.placedAnchor = null;
-      this.emitProgress();
+    // On rotation levels, defer lifting tray pieces until drag threshold is crossed so taps spin cleanly in place
+    if (this.currentLevel?.allowRotation && piece.placedAnchor === null) {
+      this.pendingTapPiece = piece;
+      return;
     }
 
-    // Grab offset keeps the piece's visual center smoothly anchored under the finger
-    const hitPt = this.projectPointerToDragPlane(e.clientX, e.clientY, 0);
-    const slot = this.layout?.traySlots.get(pieceId);
-    const cx = slot?.localCenterX ?? 0;
-    const cz = slot?.localCenterZ ?? 0;
-
-    if (hitPt) {
-      this.grabOffsetX = Math.max(-0.55, Math.min(0.55, piece.group.position.x + cx * piece.scale - hitPt.x));
-      this.grabOffsetZ = Math.max(-0.55, Math.min(0.55, piece.group.position.z + cz * piece.scale - hitPt.z));
-      this.targetDragX = hitPt.x + this.grabOffsetX - cx;
-      this.targetDragZ = hitPt.z + this.grabOffsetZ - cz;
-    } else {
-      this.grabOffsetX = 0;
-      this.grabOffsetZ = 0;
-      this.targetDragX = piece.group.position.x;
-      this.targetDragZ = piece.group.position.z;
-    }
-
-    this.audio.playPickup();
-    this.callbacks.onDragStateChange(true);
-    this.updateGhostForCurrentDrag();
+    this.pendingTapPiece = null;
+    this.beginDraggingPiece(piece);
   };
 
   private readonly onPointerMove = (e: PointerEvent): void => {
-    if (this.activePointerId !== e.pointerId || !this.draggingPiece) return;
-    e.preventDefault();
+    if (this.activePointerId !== e.pointerId) return;
     this.lastClientX = e.clientX;
     this.lastClientY = e.clientY;
+
+    if (this.pendingTapPiece) {
+      const dist = Math.hypot(e.clientX - this.pointerDownClientX, e.clientY - this.pointerDownClientY);
+      if (dist > ROTATE_TAP_DIST_PX) {
+        const p = this.pendingTapPiece;
+        this.pendingTapPiece = null;
+        this.beginDraggingPiece(p);
+      }
+      return;
+    }
+
+    if (!this.draggingPiece) return;
+    e.preventDefault();
     this.refreshDragTarget();
   };
 
   private refreshDragTarget(): void {
     if (!this.draggingPiece) return;
-    const slot = this.layout?.traySlots.get(this.draggingPiece.def.id);
-    const cx = slot?.localCenterX ?? 0;
-    const cz = slot?.localCenterZ ?? 0;
+    const rc = this.getPieceRotatedCenter(this.draggingPiece);
     const pt = this.projectPointerToDragPlane(this.lastClientX, this.lastClientY, this.getAntiOcclusionPx());
     if (!pt) return;
 
-    this.targetDragX = pt.x + this.grabOffsetX - cx;
-    this.targetDragZ = pt.z + this.grabOffsetZ - cz;
+    this.targetDragX = pt.x + this.grabOffsetX - rc.x;
+    this.targetDragZ = pt.z + this.grabOffsetZ - rc.z;
     this.updateGhostForCurrentDrag();
   }
 
   private readonly onPointerUpOrCancel = (e: PointerEvent): void => {
-    if (this.activePointerId !== e.pointerId || !this.draggingPiece) return;
+    if (this.activePointerId !== e.pointerId) return;
+
+    // Quick tap on a tray piece in a rotation level -> rotate 60° clockwise in place!
+    if (this.pendingTapPiece) {
+      const piece = this.pendingTapPiece;
+      this.pendingTapPiece = null;
+      this.activePointerId = null;
+      const elapsedMs = performance.now() - this.pointerDownMs;
+      if (e.type === 'pointerup' && elapsedMs < 500) {
+        this.rotatePieceInTrayCW60(piece);
+      }
+      return;
+    }
+
+    if (!this.draggingPiece) return;
 
     const piece = this.draggingPiece;
     const prevAnchor = this.dragStartAnchor;
+    const prevRot = this.dragStartRotation;
     const dropAnchor = this.validDropAnchor;
 
     this.activePointerId = null;
@@ -938,17 +1073,13 @@ export class PolyTriEngine {
       piece.flashTime = 0.26;
       this.audio.playSnap();
 
-      const slot = this.layout?.traySlots.get(piece.def.id);
-      this.spawnSnapRipple(
-        world.x + (slot?.localCenterX ?? 0),
-        world.z + (slot?.localCenterZ ?? 0),
-        piece.def.color
-      );
+      const rc = this.getPieceRotatedCenter(piece);
+      this.spawnSnapRipple(world.x + rc.x, world.z + rc.z, piece.def.color);
 
       const changed = !prevAnchor || prevAnchor[0] !== dropAnchor[0] || prevAnchor[1] !== dropAnchor[1];
       if (changed) {
         this.moves += 1;
-        this.pushUndo([{ pieceId: piece.def.id, prevAnchor }]);
+        this.pushUndo([{ pieceId: piece.def.id, prevAnchor, prevRotationSteps: prevRot }]);
       }
 
       if (!this.hasMovedOnce) {
@@ -972,7 +1103,7 @@ export class PolyTriEngine {
       this.animateToTray(piece, 0.18);
       this.audio.playRevert();
       if (prevAnchor) {
-        this.pushUndo([{ pieceId: piece.def.id, prevAnchor }]);
+        this.pushUndo([{ pieceId: piece.def.id, prevAnchor, prevRotationSteps: prevRot }]);
         this.emitProgress();
       }
     }
@@ -1017,6 +1148,7 @@ export class PolyTriEngine {
   };
 
   private readonly handleVisibility = (): void => {
+    if (!this.active) return;
     if (document.hidden) {
       this.stopLoop();
     } else {
@@ -1055,11 +1187,25 @@ export class PolyTriEngine {
     document.addEventListener('visibilitychange', this.handleVisibility);
   }
 
+  private unbindEvents(): void {
+    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    this.canvas.removeEventListener('contextmenu', this.preventDefaultEvent);
+    this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    document.removeEventListener('gesturestart', this.preventDefaultEvent);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUpOrCancel);
+    window.removeEventListener('pointercancel', this.onPointerUpOrCancel);
+    window.removeEventListener('resize', this.handleResize);
+    window.visualViewport?.removeEventListener('resize', this.handleResize);
+    document.removeEventListener('visibilitychange', this.handleVisibility);
+  }
+
   private startLoop(): void {
-    if (this.rafId !== null || this.disposed) return;
+    if (this.rafId !== null || this.disposed || !this.active) return;
     this.lastFrameMs = performance.now();
     const tick = (now: number) => {
-      if (this.disposed) return;
+      if (this.disposed || !this.active) return;
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameMs) / 1000));
       this.lastFrameMs = now;
       this.update(dt);
@@ -1077,6 +1223,13 @@ export class PolyTriEngine {
   }
 
   private update(dt: number): void {
+    // Promote a long-held tap on a rotation level into drag mode smoothly
+    if (this.pendingTapPiece && performance.now() - this.pointerDownMs > ROTATE_TAP_MS) {
+      const p = this.pendingTapPiece;
+      this.pendingTapPiece = null;
+      this.beginDraggingPiece(p);
+    }
+
     // Active drag smooth follow + lift + scale up to 1.05x
     if (this.draggingPiece) {
       const prevElapsed = this.dragElapsed;
@@ -1093,8 +1246,15 @@ export class PolyTriEngine {
       this.setPieceScale(p, nextScale);
     }
 
-    // Piece tweens & emissive snap flashes
+    // Piece tweens, smooth 60° rotation spin & emissive snap flashes
     for (const p of this.pieces.values()) {
+      const rotDiff = p.targetRotationY - p.group.rotation.y;
+      if (Math.abs(rotDiff) > 0.001) {
+        p.group.rotation.y += rotDiff * (1 - Math.exp(-22 * dt));
+      } else {
+        p.group.rotation.y = p.targetRotationY;
+      }
+
       if (p.tween) {
         p.tween.elapsed += dt;
         const t = Math.min(1, p.tween.elapsed / p.tween.duration);

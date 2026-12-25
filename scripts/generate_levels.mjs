@@ -551,7 +551,19 @@ const LEVEL_SPECS = [
   { id: 27, name: '偏心天窗', board: subtract(hex(2), [[-1, -1], [0, -1], [-1, 0], [0, 0]]), count: 5, min: 3, max: 5, maxSol: 2 },
   { id: 28, name: '双拱桥', board: dedupe([...band(-2, -2, 4), ...band(-1, -3, 5), ...band(0, -3, 5), ...band(1, -2, 0), ...band(1, 2, 4)]), count: 6, min: 3, max: 6, maxSol: 2 },
   { id: 29, name: '大耳猫环', board: subtract(dedupe([...band(-2, -2, 4), ...band(-1, -3, 5), ...band(0, -3, 5), ...band(1, -2, 4), [-1, -3], [3, -3]]), hex(1)), count: 6, min: 3, max: 6, maxSol: 2 },
-  { id: 30, name: '终极圣环', board: subtract(elongatedHex(5, 2), [[-1, -1], [0, -1], [1, -1], [2, -1], [3, -1], [4, -1], [-1, 0], [0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]), count: 7, min: 3, max: 6, maxSol: 2 }
+  { id: 30, name: '终极圣环', board: subtract(elongatedHex(5, 2), [[-1, -1], [0, -1], [1, -1], [2, -1], [3, -1], [4, -1], [-1, 0], [0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]), count: 7, min: 3, max: 6, maxSol: 2 },
+
+  // Stage 4: 旋转大师 (Lv. 31–40, allowRotation: true)
+  { id: 31, name: '旋翼入门', allowRotation: true, board: elongatedHex(4, 1), count: 3, min: 3, max: 6, maxSol: 3 },
+  { id: 32, name: '转角三角', allowRotation: true, board: triUp(4), count: 4, min: 3, max: 5, maxSol: 3 },
+  { id: 33, name: '六面魔轮', allowRotation: true, board: hex(2), count: 5, min: 3, max: 6, maxSol: 3 },
+  { id: 34, name: '风车菱形', allowRotation: true, board: parallelogram(3, 3), count: 5, min: 3, max: 5, maxSol: 3 },
+  { id: 35, name: '旋转皇冠', allowRotation: true, board: dedupe([...band(-1, 1, 1), ...band(-1, 3, 3), ...band(-1, 5, 5), ...band(0, 0, 6), ...band(1, 0, 6), ...band(2, 1, 5)]), count: 5, min: 3, max: 6, maxSol: 3 },
+  { id: 36, name: '回旋光环', allowRotation: true, board: subtract(hex(2), hex(1)), count: 5, min: 3, max: 5, maxSol: 3 },
+  { id: 37, name: '双翼星舰', allowRotation: true, board: dedupe([...band(-1, 1, 1), ...band(-1, 5, 5), ...band(0, 0, 6), ...band(1, 0, 6), ...band(2, 1, 5)]), count: 5, min: 3, max: 6, maxSol: 2 },
+  { id: 38, name: '空心棱台', allowRotation: true, board: subtract(elongatedHex(2, 2), hex(1)), count: 6, min: 3, max: 6, maxSol: 2 },
+  { id: 39, name: '孪生星门', allowRotation: true, board: subtract(elongatedHex(4, 2), [[-1, -1], [0, -1], [-1, 0], [0, 0], [3, -1], [4, -1], [3, 0], [4, 0]]), count: 6, min: 4, max: 6, maxSol: 2 },
+  { id: 40, name: '大师终章', allowRotation: true, board: subtract(elongatedHex(5, 2), [[-1, -1], [0, -1], [1, -1], [2, -1], [3, -1], [4, -1], [-1, 0], [0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]), count: 7, min: 3, max: 6, maxSol: 2 }
 ];
 
 // Keep only unique board silhouettes (ensure no duplicate board bugs)
@@ -614,18 +626,27 @@ if (badSpecs.length > 0) {
   }
 
   const colors = assignColors(bestGroups, rng);
-  const pieces = bestGroups.map((cells, i) => makePieceFromSolutionCells(`p${i + 1}`, colors[i], cells));
+  const allowRotation = Boolean(spec.allowRotation);
+  const pieces = bestGroups.map((cells, i) => {
+    const piece = makePieceFromSolutionCells(`p${i + 1}`, colors[i], cells);
+    if (allowRotation) {
+      // Scramble initial orientation between 60° and 300° so players actually rotate pieces
+      // Keep the very first piece of Lv.31 at 60° (5 steps or 1 step) for an intuitive first twist
+      piece.initialRotation = spec.id === 31 && i === 0 ? 1 : 1 + Math.floor(rng() * 5);
+    }
+    return piece;
+  });
 
   results.push({
     levelId: spec.id,
     name: spec.name,
-    allowRotation: false,
+    allowRotation,
     boardCells: spec.board,
     pieces
   });
 
   console.log(
-    `Lv.${String(spec.id).padStart(2, '0')} ${spec.name} | cells=${spec.board.length} pieces=${pieces.length} solutions=${bestSols}`
+    `Lv.${String(spec.id).padStart(2, '0')} ${spec.name} | rot=${allowRotation ? 'Y' : 'N'} cells=${spec.board.length} pieces=${pieces.length} solutions=${bestSols}`
   );
 }
 
